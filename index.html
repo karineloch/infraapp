@@ -673,7 +673,7 @@ function okAbertura(mostrar) { const el = document.getElementById('ok-abertura')
     <button class="lg-btn" onclick="fazerLogin()" type="button">Entrar no ObraKontrol</button>
     <a href="#" class="lg-esqueci" onclick="esqueciSenha();return false">Esqueci minha senha</a>
     <div class="lg-rod"><img class="lg-ok" src="marca/obrakontrol_logo_claro.png?v=3" alt="ObraKontrol"/>
-    <div class="lg-ver">ObraKontrol v4.106 · Gestão operacional de obras</div></div>
+    <div class="lg-ver">ObraKontrol v4.107 · Gestão operacional de obras</div></div>
   </div>
   <div class="lg-dir">
     <div class="lg-foto" aria-hidden="true"></div>
@@ -19153,14 +19153,18 @@ const _pgSv = a => a.tipoServico || a.servico || '';
 const _pgOk = a => a && a.status !== 'rejeitado' && a.status !== 'descartado';
 // produção lançada (pendente + aprovada) por frente|serviço numa semana (seg..dom)
 function _pgFeito(obra, seg, ate) {
-  const fim = _pgAdd(seg, 6), m = {};
+  const fim = _pgAdd(seg, 6), m = {}, me = {};
   (dados.aponMO || []).forEach(a => { if (a.obra !== obra || !_pgOk(a) || a.data < seg || a.data > fim || (ate && a.data >= ate)) return; const q = parseFloat(a.qtd) || 0; if (!q) return;
-    const k = (a.frente || '') + '|' + _pgSv(a); m[k] = (m[k] || 0) + q; });
+    const k = (a.frente || '') + '|' + _pgSv(a); m[k] = (m[k] || 0) + q; const ke = k + '|' + _pgEncN(a.lancadoPor); me[ke] = (me[ke] || 0) + q; });
+  Object.defineProperty(m, '_enc', { value: me, enumerable: false });   // v4.107: feito por encarregado (quem lançou)
   return m;
 }
+function _pgEncN(n) { return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+// v4.107: feito do item — com encarregado, só o que ELE lançou na frente/serviço; sem encarregado, o total da frente
+function _pgFI(f, p) { const k = p.frente + '|' + p.servico; return p.encNome ? (((f && f._enc) || {})[k + '|' + _pgEncN(p.encNome)] || 0) : ((f && f[k]) || 0); }
 function _pgItens(obra, seg) { return (dados.programacao || []).filter(p => p.obra === obra && p.semana === seg); }
 function _pgSituacao(prog, feito, passada) { if (!prog) return ['—', 'gray']; const p = feito / prog; if (p >= 1) return ['Concluído', 'green']; if (passada) return ['Não cumprido', 'red']; return feito ? ['Em andamento', 'blue'] : ['Não iniciado', 'gray']; }
-function _pgPPC(obra, seg) { const it = _pgItens(obra, seg); if (!it.length) return null; const f = _pgFeito(obra, seg); const ok = it.filter(p => (f[p.frente + '|' + p.servico] || 0) >= (+p.qtd || 0) && +p.qtd > 0).length; return { ok, n: it.length, pct: Math.round(ok / it.length * 100) }; }
+function _pgPPC(obra, seg) { const it = _pgItens(obra, seg); if (!it.length) return null; const f = _pgFeito(obra, seg); const ok = it.filter(p => _pgFI(f, p) >= (+p.qtd || 0) && +p.qtd > 0).length; return { ok, n: it.length, pct: Math.round(ok / it.length * 100) }; }
 function _pgObraSel(id) { const s = document.getElementById(id); return (s && s.value) || (typeof obraAtiva !== 'undefined' && obraAtiva && obraAtiva.id !== 'todas' ? obraAtiva.id : '') || ''; }
 function _pgObrasOpts(id) { const s = document.getElementById(id); if (!s) return; const v = _pgObraSel(id), ob = (dados.obras || []).filter(o => o.status !== 'Encerrada');
   s.innerHTML = '<option value="">Escolha a obra…</option>' + ob.map(o => `<option value="${_e(o.id)}" ${o.id === v ? 'selected' : ''}>${_e((o.cod ? o.cod + ' · ' : '') + (o.nome || ''))}</option>`).join(''); if (!v && ob.length === 1) s.value = ob[0].id; }
@@ -19179,14 +19183,14 @@ function renderProgramacao() {
   if (!obra) { corpo.innerHTML = '<div class="card"><div class="card-body" style="text-align:center;color:var(--text-3);padding:30px">Escolha a obra para ver ou montar a programação.</div></div>'; return; }
   const it = _pgItens(obra, _pgSem), f = _pgFeito(obra, _pgSem), hoje = _hojeLocal(), passada = _pgAdd(_pgSem, 5) < hoje, ppc = _pgPPC(obra, _pgSem);
   const ant = _pgPPC(obra, _pgAdd(_pgSem, -7)), frs = _pgFrentesObra(obra), nomeFr = c => ((frs.find(x => x.cod === c) || {}).desc || '');
-  const atras = it.filter(p => { const fe = f[p.frente + '|' + p.servico] || 0; return passada ? fe < (+p.qtd || 0) : false; });
+  const atras = it.filter(p => { const fe = _pgFI(f, p); return passada ? fe < (+p.qtd || 0) : false; });
   const k = (v, l, s, c) => `<div class="card"><div class="card-body" style="padding:14px 16px"><div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)">${l}</div><div style="font-size:26px;font-weight:800;margin-top:4px;${c ? 'color:' + c : ''}">${v}</div><div style="font-size:12px;color:var(--text-3)">${s || ''}</div></div></div>`;
   const ppcCor = p => p == null ? '' : p >= 80 ? '#16A34A' : p >= 60 ? '#D97706' : '#DC2626';
   const grupos = {}; it.forEach(p => (grupos[p.frente] = grupos[p.frente] || []).push(p));
-  const linhas = Object.keys(grupos).sort().map(fr => grupos[fr].sort((a, b) => a.servico.localeCompare(b.servico)).map((p, i) => {
-    const fe = f[p.frente + '|' + p.servico] || 0, pr = +p.qtd || 0, pc = pr ? Math.round(fe / pr * 100) : 0, [st, cor] = _pgSituacao(pr, fe, passada);
+  const linhas = Object.keys(grupos).sort().map(fr => grupos[fr].sort((a, b) => (a.servico + '|' + (a.encNome || '')).localeCompare(b.servico + '|' + (b.encNome || ''))).map((p, i) => {
+    const fe = _pgFI(f, p), pr = +p.qtd || 0, pc = pr ? Math.round(fe / pr * 100) : 0, [st, cor] = _pgSituacao(pr, fe, passada);
     return `<tr>${i === 0 ? `<td rowspan="${grupos[fr].length}" style="vertical-align:top"><b>${_e(fr)}</b><div style="font-size:12px;color:var(--text-3)">${_e(nomeFr(fr))}</div></td>` : ''}
-      <td>${_e(p.servico)}</td><td style="text-align:right;white-space:nowrap"><b>${_n1(pr)}</b> ${_e(p.unid || '')}</td><td style="text-align:right;white-space:nowrap">${_n1(fe)} ${_e(p.unid || '')}</td>
+      <td>${_e(p.servico)}${p.encNome ? '<div style="font-size:12px;color:var(--text-3)">👷 ' + _e(p.encNome) + '</div>' : ''}</td><td style="text-align:right;white-space:nowrap"><b>${_n1(pr)}</b> ${_e(p.unid || '')}${_pgMensalTag(p)}</td><td style="text-align:right;white-space:nowrap">${_n1(fe)} ${_e(p.unid || '')}</td>
       <td style="min-width:120px"><div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:8px;border-radius:6px;background:var(--border)"><div style="height:100%;border-radius:6px;width:${Math.min(100, pc)}%;background:${pc >= 100 ? '#16A34A' : passada ? '#DC2626' : '#2563EB'}"></div></div><b style="font-size:12px;min-width:36px;text-align:right">${pc}%</b></div></td>
       <td><span class="tag tag-${cor}">${st}</span>${p.causa ? `<div style="font-size:11.5px;color:var(--text-3);margin-top:2px">${_e(p.causa)}${p.causaObs ? ' · ' + _e(p.causaObs) : ''}</div>` : ''}</td>
       <td style="white-space:nowrap;text-align:right"><button class="btn btn-outline btn-sm" onclick="pgEditar('${_e(p.id)}')">${passada && fe < pr && !p.causa ? 'Causa' : 'Editar'}</button> <button class="btn btn-outline btn-sm" onclick="pgExcluir('${_e(p.id)}')" title="Excluir">🗑</button></td></tr>`; }).join('')).join('');
@@ -19205,16 +19209,20 @@ function pgSemana(d) { _pgSem = d === 0 ? _pgSeg() : _pgAdd(_pgSem, d * 7); rend
 function pgEditar(id) {
   const obra = _pgObraSel('pg-obra'); if (!obra) { toast('Escolha a obra.', 'error'); return; }
   const p = id ? (dados.programacao || []).find(x => x.id === id) : null, frs = _pgFrentesObra(obra), svs = _pgServicosObra(obra);
-  const passada = _pgAdd(_pgSem, 5) < _hojeLocal(), fe = p ? (_pgFeito(obra, p.semana)[p.frente + '|' + p.servico] || 0) : 0, mostraCausa = p && (passada || p.causa) && fe < (+p.qtd || 0);
+  const passada = _pgAdd(_pgSem, 5) < _hojeLocal(), fe = p ? _pgFI(_pgFeito(obra, p.semana), p) : 0, mostraCausa = p && (passada || p.causa) && fe < (+p.qtd || 0);
   if (!document.getElementById('modal-pg')) document.body.insertAdjacentHTML('beforeend', `<div class="modal-overlay" id="modal-pg"><div class="modal" style="max-width:520px"><div class="modal-header"><span class="modal-title" id="pg-m-tit"></span><button class="modal-close" onclick="closeModal('modal-pg')">×</button></div><div class="modal-body" id="pg-m-body"></div><div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('modal-pg')">Cancelar</button><button class="btn btn-primary" onclick="pgSalvar()">Salvar</button></div></div></div>`);
   document.getElementById('pg-m-tit').textContent = (p ? 'Editar programação' : 'Programar serviço') + ' · semana ' + _pgTxtSemana(p ? p.semana : _pgSem);
   document.getElementById('pg-m-body').innerHTML = `<input type="hidden" id="pg-id" value="${_e(p ? p.id : '')}">
     <div class="form-group"><label class="form-label">Frente de serviço *</label><select class="form-control" id="pg-frente"><option value="">Escolha…</option>${frs.map(f => `<option value="${_e(f.cod)}" ${p && p.frente === f.cod ? 'selected' : ''}>${_e(f.cod + (f.desc ? ' · ' + f.desc : ''))}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">Serviço *</label><select class="form-control" id="pg-serv" onchange="document.getElementById('pg-un').textContent=this.selectedOptions[0]?.dataset.u||''"><option value="">Escolha…</option>${svs.map(s => `<option value="${_e(s.nome)}" data-u="${_e(s.unid)}" ${p && p.servico === s.nome ? 'selected' : ''}>${_e(s.nome)}${s.unid ? ' (' + _e(s.unid) + ')' : ''}</option>`).join('')}</select></div>
+    <div class="form-group"><label class="form-label">Encarregado *</label><select class="form-control" id="pg-enc"><option value="">Escolha…</option>${_pmEncs(obra, p && p.encNome).map(x => `<option value="${_e(x.nome)}" data-m="${_e(x.mat || '')}" ${p && _pgEncN(p.encNome) === _pgEncN(x.nome) ? 'selected' : ''}>${_e(x.nome)}${x.mat ? ' · ' + _e(x.mat) : ''}</option>`).join('')}</select>
+      <div style="font-size:12px;color:var(--text-3);margin-top:4px">A meta aparece no app desse encarregado (mês, semana e dia).</div></div>
+    ${p && p.qtdMensal != null ? `<div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12.5px">Previsto no <b>mensal</b>: <b>${_n1(p.qtdMensal)} ${_e(p.unid || '')}</b> nesta semana${(p.ajustes || []).length ? ' · ' + p.ajustes.length + ' ajuste(s): ' + p.ajustes.map(a => _n1(a.de) + '→' + _n1(a.para) + (a.motivo ? ' (' + _e(a.motivo) + ')' : '')).join(', ') : ''}</div>` : ''}
     <div class="form-group"><label class="form-label">Quantidade programada na semana *</label><div style="display:flex;gap:8px;align-items:center"><input class="form-control" id="pg-qtd" type="number" min="0" step="any" value="${p ? _e(p.qtd) : ''}" style="max-width:180px"><b id="pg-un">${_e(p ? p.unid || '' : '')}</b></div>
       <div style="font-size:12px;color:var(--text-3);margin-top:4px" id="pg-dica"></div></div>
     ${mostraCausa ? `<div class="form-group"><label class="form-label">Causa de não cumprimento</label><select class="form-control" id="pg-causa"><option value="">—</option>${PG_CAUSAS.map(c => `<option ${p.causa === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
       <input class="form-control" id="pg-causa-obs" placeholder="Detalhe (opcional)" style="margin-top:6px" value="${_e(p.causaObs || '')}"><div style="font-size:12px;color:var(--text-3);margin-top:4px">Feito ${_n1(fe)} de ${_n1(p.qtd)} ${_e(p.unid || '')}.</div></div>` : ''}
+    ${p ? `<div class="form-group"><label class="form-label">Motivo do ajuste ${p.qtdMensal != null ? '(obrigatório se mudar a quantidade)' : '(se mudar a quantidade)'}</label><input class="form-control" id="pg-motivo" placeholder="Ex.: frente liberada só na quarta"></div>` : ''}
     <div class="form-group"><label class="form-label">Observação</label><input class="form-control" id="pg-obs" value="${_e(p ? p.obs || '' : '')}" placeholder="Ex.: depende da liberação do trecho"></div>`;
   const dica = () => { const sv = document.getElementById('pg-serv').value, vig = orcVigente(obra), it = vig && (vig.itens || []).find(i => i.servico === sv);
     document.getElementById('pg-dica').textContent = it && it.prodDia ? 'Referência do orçamento: ' + _n1(it.prodDia) + ' ' + (it.unid || '') + '/dia → ' + _n1(it.prodDia * 6) + ' ' + (it.unid || '') + ' em 6 dias' : ''; };
@@ -19224,11 +19232,16 @@ function pgEditar(id) {
 async function pgSalvar() {
   const g = k => document.getElementById(k), obra = _pgObraSel('pg-obra'), id = g('pg-id').value, ant = id ? (dados.programacao || []).find(x => x.id === id) : null;
   const frente = g('pg-frente').value, serv = g('pg-serv').value, qtd = parseFloat(String(g('pg-qtd').value).replace(',', '.'));
+  const encSel = g('pg-enc'), encNome = encSel ? encSel.value : '', encMat = encSel && encSel.selectedOptions[0] ? encSel.selectedOptions[0].dataset.m || '' : '';
   if (!frente || !serv || !(qtd > 0)) { toast('Preencha frente, serviço e quantidade.', 'error'); return; }
+  if (!encNome && !(ant && !ant.encNome)) { toast('Escolha o encarregado — a meta vai para o app dele.', 'error'); return; }
   const semana = ant ? ant.semana : _pgSem;
-  if ((dados.programacao || []).some(x => x.id !== id && x.obra === obra && x.semana === semana && x.frente === frente && x.servico === serv)) { toast('Esse serviço já está programado nessa frente nesta semana. Edite o que já existe.', 'error'); return; }
+  if ((dados.programacao || []).some(x => x.id !== id && x.obra === obra && x.semana === semana && x.frente === frente && x.servico === serv && _pgEncN(x.encNome) === _pgEncN(encNome))) { toast('Esse serviço já está programado nessa frente para esse encarregado nesta semana. Edite o que já existe.', 'error'); return; }
+  const motivo = g('pg-motivo') ? g('pg-motivo').value.trim() : '', mudou = ant && Math.abs((+ant.qtd || 0) - qtd) > 1e-9;
+  if (mudou && ant.qtdMensal != null && !motivo) { toast('Informe o motivo do ajuste — o previsto do mensal fica guardado junto.', 'error'); g('pg-motivo').focus(); return; }
   const un = (_pgServicosObra(obra).find(s => s.nome === serv) || {}).unid || '';
-  const reg = { ...(ant || {}), id: id || 'pg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), obra, semana, frente, servico: serv, unid: un, qtd, obs: g('pg-obs').value.trim(),
+  const reg = { ...(ant || {}), id: id || 'pg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), obra, semana, frente, servico: serv, unid: un, qtd, obs: g('pg-obs').value.trim(), encNome, encMat,
+    ...(mudou ? { ajustes: [...((ant && ant.ajustes) || []), { de: +ant.qtd || 0, para: qtd, motivo, em: new Date().toISOString(), por: usuarioLogado ? usuarioLogado.nome : '' }] } : {}),
     ...(g('pg-causa') ? { causa: g('pg-causa').value, causaObs: g('pg-causa-obs').value.trim() } : {}), atualizadoEm: new Date().toISOString(), atualizadoPor: usuarioLogado ? usuarioLogado.nome : '' };
   if (!ant) { reg.criadoEm = reg.atualizadoEm; reg.criadoPor = reg.atualizadoPor; }
   try { await fbSave('programacao', reg.id, reg); } catch (e) { toast('Não consegui salvar: ' + (e.code || e.message), 'error'); return; }
@@ -19241,15 +19254,15 @@ let _pgCopiando = false;   // v4.73: trava contra clique duplo (gerava a semana 
 async function pgCopiarAnterior() {
   if (_pgCopiando) return; _pgCopiando = true; setTimeout(() => _pgCopiando = false, 4000);
   const obra = _pgObraSel('pg-obra'), de = _pgItens(obra, _pgAdd(_pgSem, -7)), ja = _pgItens(obra, _pgSem); if (!de.length) { _pgCopiando = false; return; }
-  const novos = de.filter(p => !ja.some(x => x.frente === p.frente && x.servico === p.servico)).map((p, i) => ({ id: 'pg' + Date.now().toString(36) + i, obra, semana: _pgSem, frente: p.frente, servico: p.servico, unid: p.unid, qtd: p.qtd, obs: '', criadoEm: new Date().toISOString(), criadoPor: usuarioLogado ? usuarioLogado.nome : '' }));
+  const novos = de.filter(p => !ja.some(x => x.frente === p.frente && x.servico === p.servico && _pgEncN(x.encNome) === _pgEncN(p.encNome))).map((p, i) => ({ id: 'pg' + Date.now().toString(36) + i, obra, semana: _pgSem, frente: p.frente, servico: p.servico, unid: p.unid, qtd: p.qtd, obs: '', encNome: p.encNome || '', encMat: p.encMat || '', criadoEm: new Date().toISOString(), criadoPor: usuarioLogado ? usuarioLogado.nome : '' }));
   await Promise.all(novos.map(n => fbSave('programacao', n.id, n).catch(() => {}))); (dados.programacao = dados.programacao || []).push(...novos);
   renderProgramacao(); _agendarResumoObras(); toast(novos.length + ' item(ns) copiado(s). Ajuste as quantidades se precisar.'); }
 function pgExcel() {
   const obra = _pgObraSel('pg-obra'); if (!obra) return toast('Escolha a obra.', 'error');
   const sems = [...new Set((dados.programacao || []).filter(p => p.obra === obra).map(p => p.semana))].sort();
-  const rows = [['Semana', 'Frente', 'Serviço', 'Unid.', 'Programado', 'Feito', '%', 'Situação', 'Causa', 'Detalhe', 'Observação']];
-  sems.forEach(s => { const f = _pgFeito(obra, s), pas = _pgAdd(s, 5) < _hojeLocal(); _pgItens(obra, s).forEach(p => { const fe = f[p.frente + '|' + p.servico] || 0;
-    rows.push([_pgTxtSemana(s), p.frente, p.servico, p.unid || '', +p.qtd || 0, +fe.toFixed(2), p.qtd ? Math.round(fe / p.qtd * 100) : 0, _pgSituacao(+p.qtd, fe, pas)[0], p.causa || '', p.causaObs || '', p.obs || '']); }); });
+  const rows = [['Semana', 'Frente', 'Serviço', 'Encarregado', 'Unid.', 'Previsto no mensal', 'Programado (ajustado)', 'Feito', '%', 'Situação', 'Causa', 'Detalhe', 'Ajustes', 'Observação']];
+  sems.forEach(s => { const f = _pgFeito(obra, s), pas = _pgAdd(s, 5) < _hojeLocal(); _pgItens(obra, s).forEach(p => { const fe = _pgFI(f, p);
+    rows.push([_pgTxtSemana(s), p.frente, p.servico, p.encNome || '', p.unid || '', p.qtdMensal != null ? +p.qtdMensal : '', +p.qtd || 0, +fe.toFixed(2), p.qtd ? Math.round(fe / p.qtd * 100) : 0, _pgSituacao(+p.qtd, fe, pas)[0], p.causa || '', p.causaObs || '', (p.ajustes || []).map(a => _n1(a.de) + '→' + _n1(a.para) + (a.motivo ? ' (' + a.motivo + ')' : '') + ' ' + (a.por || '')).join(' | '), p.obs || '']); }); });
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Programação'); XLSX.writeFile(wb, 'Programacao_semanal_' + (getNomeObra(obra) || obra).replace(/[^\w-]+/g, '_').slice(0, 40) + '.xlsx');
 }
 
@@ -19302,7 +19315,7 @@ function avExcel() {
     if (!r && !it.length) return null;
     r = r || { obra, versao: '', servicos: [] };
     const f = _pgFeito(obra, seg, hoje);   // até ontem: a produção de hoje o app soma pelos turnos do dia
-    r.semana = { seg, fim: _pgAdd(seg, 5), ate: hoje, itens: it.map(p => ({ frente: p.frente, servico: p.servico, unid: p.unid || '', prog: +p.qtd || 0, feito: +(f[p.frente + '|' + p.servico] || 0).toFixed(2) })) };
+    r.semana = { seg, fim: _pgAdd(seg, 5), ate: hoje, itens: it.map(p => ({ frente: p.frente, servico: p.servico, unid: p.unid || '', prog: +p.qtd || 0, feito: +_pgFI(f, p).toFixed(2), enc: p.encNome || '' })) };
     return r;
   };
 })();
@@ -19457,9 +19470,9 @@ function pgModelo() {
   const dataBR = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4);
   let base = _pgItens(obra, _pgSem), qtdBase = true;
   if (!base.length) { base = _pgItens(obra, _pgAdd(_pgSem, -7)); qtdBase = false; }
-  const P = [['Semana (segunda-feira) *', 'Frente *', 'Serviço *', 'Quantidade programada *', 'Unid.', 'Observação', 'Referência: meta do orçamento na semana']];
-  if (base.length) base.sort((a, b) => (a.frente + a.servico).localeCompare(b.frente + b.servico)).forEach(p => P.push([dataBR(_pgSem), p.frente, p.servico, qtdBase ? +p.qtd || '' : '', p.unid || '', qtdBase ? p.obs || '' : '', meta(p.servico)]));
-  else frs.forEach(f => P.push([dataBR(_pgSem), f.cod, '', '', '', '', '']));
+  const P = [['Semana (segunda-feira) *', 'Frente *', 'Serviço *', 'Quantidade programada *', 'Unid.', 'Observação', 'Referência: meta do orçamento na semana', 'Encarregado * (matrícula ou nome)']];
+  if (base.length) base.sort((a, b) => (a.frente + a.servico).localeCompare(b.frente + b.servico)).forEach(p => P.push([dataBR(_pgSem), p.frente, p.servico, qtdBase ? +p.qtd || '' : '', p.unid || '', qtdBase ? p.obs || '' : '', meta(p.servico), p.encMat || p.encNome || '']));
+  else frs.forEach(f => P.push([dataBR(_pgSem), f.cod, '', '', '', '', '', '']));
   const L = [['Frentes desta obra', '', '', 'Serviços desta obra', 'Unid.', 'Meta do orçamento por dia', 'Meta na semana (6 dias)']];
   for (let i = 0; i < Math.max(frs.length, svs.length); i++) { const f = frs[i], s = svs[i], it = s && vig && (vig.itens || []).find(x => x.servico === s.nome);
     L.push([f ? f.cod : '', f ? f.desc || f.nome || '' : '', '', s ? s.nome : '', s ? s.unid : '', it && it.prodDia ? +it.prodDia : '', it && it.prodDia ? +it.prodDia * 6 : '']); }
@@ -19467,7 +19480,7 @@ function pgModelo() {
     ['1. Uma linha por frente + serviço. Campos com * são obrigatórios.'],
     ['2. Semana: a data da SEGUNDA-FEIRA da semana (dd/mm/aaaa). Pode pôr qualquer dia: o sistema leva para a segunda daquela semana. Em branco = a semana aberta na tela.'],
     ['   A semana vai de segunda a sábado; o domingo conta na semana que terminou. Dá para programar várias semanas na mesma planilha.'],
-    ['3. Frente: o código (ex.: FR-001). Serviço: o nome exatamente como na aba Listas.'],
+    ['3. Frente: o código (ex.: FR-001). Serviço: o nome exatamente como na aba Listas. Encarregado (coluna H): matrícula ou nome — a meta vai para o app dele.'],
     ['4. Quantidade: o total programado para a semana, na unidade do serviço. A coluna de referência mostra a meta do orçamento × 6 dias.'],
     ['5. No painel: Programação semanal → escolha a obra → ⬆ Importar. Se a frente + serviço já estiver programada naquela semana, a quantidade é atualizada.'],
     ['   O "feito" e o PPC são calculados sozinhos pelo que o pessoal lança no app.']];
@@ -19488,19 +19501,21 @@ async function _pgxProcessar(wb) {
   const obra = _pgObraSel('pg-obra'), nm = wb.SheetNames.find(s => _orcxNorm(s) === 'programacao') || wb.SheetNames[0];
   const rows = XLSX.utils.sheet_to_json(wb.Sheets[nm], { header: 1, defval: '' }).slice(1), frs = _pgFrentesObra(obra), svs = _pgServicosObra(obra);
   const avisos = [], itens = new Map();
-  rows.forEach((r, i) => { const [sem, fr, sv, q, , obs] = r, ln = 'Linha ' + (i + 2); if (!String(fr).trim() && !String(sv).trim() && !q) return;
+  rows.forEach((r, i) => { const [sem, fr, sv, q, , obs, , encTxt] = r, ln = 'Linha ' + (i + 2); if (!String(fr).trim() && !String(sv).trim() && !q) return;
+    const en = String(encTxt || '').trim() ? _pmAchaEnc(obra, encTxt) : null; if (String(encTxt || '').trim() && !en) { avisos.push(ln + ': encarregado "' + encTxt + '" não encontrado — ignorada.'); return; }
     const d = sem === '' ? _pgSem : _pgxData(sem); if (!d) { avisos.push(ln + ': data da semana inválida — ignorada.'); return; }
     const f = frs.find(x => _orcxNorm(x.cod) === _orcxNorm(fr)) || frs.find(x => _orcxNorm(x.desc || x.nome) === _orcxNorm(fr)); if (!f) { avisos.push(ln + ': frente "' + fr + '" não existe nesta obra — ignorada.'); return; }
     const s = svs.find(x => _orcxNorm(x.nome) === _orcxNorm(sv)); if (!s) { avisos.push(ln + ': serviço "' + sv + '" não existe nesta obra — ignorada.'); return; }
     const qtd = _orcxNum(q); if (!(qtd > 0)) { avisos.push(ln + ' (' + f.cod + ' · ' + s.nome + '): sem quantidade — ignorada.'); return; }
-    const seg = _pgSeg(d), k = seg + '|' + f.cod + '|' + s.nome; if (itens.has(k)) avisos.push(ln + ': ' + f.cod + ' · ' + s.nome + ' repetido na mesma semana — ficou a última linha.');
-    itens.set(k, { semana: seg, frente: f.cod, servico: s.nome, unid: s.unid, qtd, obs: String(obs || '').trim() }); });
+    const seg = _pgSeg(d), k = seg + '|' + f.cod + '|' + s.nome + '|' + _pgEncN(en && en.nome); if (itens.has(k)) avisos.push(ln + ': ' + f.cod + ' · ' + s.nome + ' repetido na mesma semana — ficou a última linha.');
+    itens.set(k, { semana: seg, frente: f.cod, servico: s.nome, unid: s.unid, qtd, obs: String(obs || '').trim(), encNome: en ? en.nome : '', encMat: en ? en.mat || '' : '' }); });
   const L = [...itens.values()]; if (!L.length) { toast('Nada válido para importar.' + (avisos.length ? ' ' + avisos[0] : ''), 'error'); return; }
-  const sems = [...new Set(L.map(x => x.semana))].sort(), exist = x => (dados.programacao || []).find(p => p.obra === obra && p.semana === x.semana && p.frente === x.frente && p.servico === x.servico);
+  const sems = [...new Set(L.map(x => x.semana))].sort(), exist = x => (dados.programacao || []).find(p => p.obra === obra && p.semana === x.semana && p.frente === x.frente && p.servico === x.servico && _pgEncN(p.encNome) === _pgEncN(x.encNome));
   const nAt = L.filter(exist).length;
   if (!confirm(`Importar a programação de ${getNomeObra(obra) || 'obra'}?\n\n${L.length} item(ns) em ${sems.length} semana(s): ${sems.map(_pgTxtSemana).join(', ')}\n${L.length - nAt} novo(s) · ${nAt} atualizado(s)${avisos.length ? '\n\nAvisos (' + avisos.length + '):\n· ' + avisos.slice(0, 8).join('\n· ') + (avisos.length > 8 ? '\n· …' : '') : ''}`)) return;
   const agora = new Date().toISOString(), quem = usuarioLogado ? usuarioLogado.nome : '', l = dados.programacao || (dados.programacao = []);
-  const regs = L.map((x, i) => { const a = exist(x); return a ? { ...a, qtd: x.qtd, unid: x.unid || a.unid, obs: x.obs || a.obs || '', atualizadoEm: agora, atualizadoPor: quem }
+  const regs = L.map((x, i) => { const a = exist(x); return a ? { ...a, qtd: x.qtd, unid: x.unid || a.unid, obs: x.obs || a.obs || '', atualizadoEm: agora, atualizadoPor: quem,
+      ...(Math.abs((+a.qtd || 0) - x.qtd) > 1e-9 ? { ajustes: [...(a.ajustes || []), { de: +a.qtd || 0, para: x.qtd, motivo: 'planilha', em: agora, por: quem }] } : {}) }
     : { id: 'pg' + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 4), obra, ...x, criadoEm: agora, criadoPor: quem, atualizadoEm: agora, atualizadoPor: quem, origem: 'planilha' }; });
   for (let i = 0; i < regs.length; i += 40) await Promise.all(regs.slice(i, i + 40).map(r => fbSave('programacao', r.id, r).catch(() => {})));
   regs.forEach(r => { const j = l.findIndex(p => p.id === r.id); if (j >= 0) l[j] = r; else l.push(r); });
@@ -21679,6 +21694,300 @@ window._accRepara = _accRepara;
   // depois do login de um Admin, confere uma vez em silêncio
   setTimeout(function _accRepIni() { if (!(usuarioLogado && window.OK_CLIENTE && (USUARIOS || []).length)) return setTimeout(_accRepIni, 5000); _accRepara(true); }, 6000);
 })();
+
+// ═══════════════════════════════════════════════════════════════
+// v4.107: PLANEJAMENTO MENSAL POR ENCARREGADO
+// · Todo dia 30 o Planejamento lança o MÊS SEGUINTE inteiro: a meta do mês por encarregado × frente × serviço.
+//   Depois clica em "Fechar o mensal": o mês fica travado (é a memória do previsto) e vira as semanas da
+//   Programação semanal, dividido pelos dias úteis (seg. a sáb.) de cada semana dentro do mês.
+// · Na semana o Planejamento ajusta à vontade, mas cada item guarda o previsto do mensal (qtdMensal) e cada
+//   ajuste fica registrado (de → para, motivo, quem, quando). Reabrir o mensal só o Admin, com motivo.
+// · O app do encarregado mostra a meta do mês (macro), da semana (micro) e do dia (resumoObra.metas).
+// ═══════════════════════════════════════════════════════════════
+const _PM_MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+function _pmMesDe(d) { return String(d || _hojeLocal()).slice(0, 7); }
+function _pmAddMes(m, n) { const [y, mo] = m.split('-').map(Number), d = new Date(y, mo - 1 + n, 1, 12); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+function _pmTxt(m) { const [y, mo] = m.split('-').map(Number); return _PM_MESES[mo - 1] + '/' + y; }
+// prazo: dia 30 do mês anterior (em fevereiro, o último dia)
+function _pmPrazo(m) { const a = _pmAddMes(m, -1), [y, mo] = a.split('-').map(Number), ult = new Date(y, mo, 0).getDate(); return a + '-' + String(Math.min(30, ult)).padStart(2, '0'); }
+function _pmDias(m) { const [y, mo] = m.split('-').map(Number), n = new Date(y, mo, 0).getDate(), L = []; for (let d = 1; d <= n; d++) { const s = m + '-' + String(d).padStart(2, '0'); if (new Date(s + 'T12:00').getDay() !== 0) L.push(s); } return L; }
+function _pmSemanas(m) { const r = {}; _pmDias(m).forEach(d => { const s = _pgSeg(d); r[s] = (r[s] || 0) + 1; }); return r; }   // segunda → dias úteis do mês naquela semana
+function _pmFmtD(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : ''; }
+let _pmMes = (() => { const h = _hojeLocal(); return +h.slice(8, 10) >= 20 ? _pmAddMes(_pmMesDe(h), 1) : _pmMesDe(h); })();
+function _pmItens(obra, mes) { return (dados.planMensal || []).filter(x => !x.tipo && x.obra === obra && x.mes === mes); }
+function _pmSt(obra, mes) { return (dados.planMensal || []).find(x => x.tipo === 'status' && x.obra === obra && x.mes === mes) || null; }
+function _pmFechado(obra, mes) { const s = _pmSt(obra, mes); return !!(s && s.status === 'fechado'); }
+// encarregados da obra: funcionários marcados como apropriador (sem eles, os usuários do app com matrícula)
+function _pmEncs(obra, incluir) {
+  const m = new Map(), add = (nome, mat) => { const k = _pgEncN(nome); if (!k) return; const a = m.get(k); if (!a) m.set(k, { nome: String(nome).trim(), mat: String(mat || '') }); else if (!a.mat && mat) a.mat = String(mat); };
+  (dados.funcionarios || []).filter(f => f.obra === obra && f.nome && f.apropriador === 'Sim' && !f.demissao && !/deslig/i.test(f.situacao || '')).forEach(f => add(f.nome, f.mat));
+  if (!m.size) (dados.usuarios || []).filter(u => u.obra === obra && u.nome && u.mat && u.perfil !== 'Admin' && !/inativ/i.test(u.status || '')).forEach(u => add(u.nome, u.mat));
+  (dados.planMensal || []).filter(x => !x.tipo && x.obra === obra && x.encNome).forEach(x => add(x.encNome, x.encMat));
+  if (incluir) add(incluir, '');
+  return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+function _pmAchaEnc(obra, txt) { const t = String(txt || '').trim(); if (!t) return null; const L = _pmEncs(obra);
+  return L.find(x => x.mat && x.mat === t) || L.find(x => _pgEncN(x.nome) === _pgEncN(t)) || (dados.funcionarios || []).filter(f => f.obra === obra && (String(f.mat) === t || _pgEncN(f.nome) === _pgEncN(t))).map(f => ({ nome: f.nome, mat: String(f.mat || '') }))[0] || null; }
+// produção lançada no mês (pendente + aprovada) por frente|serviço|encarregado
+function _pmFeito(obra, mes, ate) { const m = {};
+  (dados.aponMO || []).forEach(a => { if (a.obra !== obra || !_pgOk(a) || String(a.data || '').slice(0, 7) !== mes || (ate && a.data >= ate)) return; const q = parseFloat(a.qtd) || 0; if (!q) return;
+    const k = (a.frente || '') + '|' + _pgSv(a) + '|' + _pgEncN(a.lancadoPor); m[k] = (m[k] || 0) + q; });
+  return m; }
+const _pmK = x => x.frente + '|' + x.servico + '|' + _pgEncN(x.encNome);
+// semanas da Programação ligadas ao item do mensal → quanto ficou programado (ajustado) desse mês
+function _pmSemanasDoItem(obra, mes, it) { return (dados.programacao || []).filter(p => p.obra === obra && p.porMes && p.porMes[mes] && p.porMes[mes].pm === it.id); }
+function _pmAjustado(obra, mes, it) { return _pmSemanasDoItem(obra, mes, it).reduce((t, p) => { const pm = +p.porMes[mes].qtd || 0, tm = +p.qtdMensal || 0; return t + (tm ? (+p.qtd || 0) * pm / tm : 0); }, 0); }
+// tag "mensal X" na Programação semanal
+function _pgMensalTag(p) { if (p.qtdMensal == null) return ''; const dif = (+p.qtd || 0) - (+p.qtdMensal || 0), aj = (p.ajustes || []).length;
+  const tip = aj ? p.ajustes.map(a => _pmFmtD(String(a.em || '').slice(0, 10)) + ': ' + _n1(a.de) + ' → ' + _n1(a.para) + (a.motivo ? ' · ' + a.motivo : '') + (a.por ? ' (' + a.por + ')' : '')).join('\n') : 'Igual ao mensal';
+  return `<div style="font-size:11.5px;color:${Math.abs(dif) < 1e-9 ? 'var(--text-3)' : '#B45309'}" title="${_e(tip)}">mensal ${_n1(p.qtdMensal)}${Math.abs(dif) < 1e-9 ? '' : ' · ' + (dif > 0 ? '+' : '') + _n1(dif)}${aj ? ' · ' + aj + ' ajuste' + (aj > 1 ? 's' : '') : ''}</div>`; }
+
+// ── TELA
+function renderPlanMensal() {
+  _pgObrasOpts('pm-obra'); const obra = _pgObraSel('pm-obra'), corpo = document.getElementById('pm-corpo'); if (!corpo) return;
+  const mes = _pmMes, hoje = _hojeLocal(), prazo = _pmPrazo(mes), st = _pmSt(obra, mes), fech = !!(st && st.status === 'fechado');
+  document.getElementById('pm-mes').textContent = _pmTxt(mes).replace(/^./, c => c.toUpperCase()) + (mes === _pmMesDe(hoje) ? ' · mês atual' : mes === _pmAddMes(_pmMesDe(hoje), 1) ? ' · próximo mês' : '');
+  ['pm-btn-mod', 'pm-btn-imp', 'pm-btn-cop', 'pm-btn-add'].forEach(id => { const b = document.getElementById(id); if (b) b.style.display = fech ? 'none' : ''; });
+  if (!obra) { corpo.innerHTML = '<div class="card"><div class="card-body" style="text-align:center;color:var(--text-3);padding:30px">Escolha a obra para lançar ou ver o planejamento do mês.</div></div>'; return; }
+  const it = _pmItens(obra, mes), f = _pmFeito(obra, mes), frs = _pgFrentesObra(obra), nomeFr = c => ((frs.find(x => x.cod === c) || {}).desc || '');
+  const atrasado = !fech && hoje > prazo, dias = _pmDias(mes).length;
+  const stTxt = fech ? `<span class="tag tag-green">Fechado</span> <span style="font-size:12.5px;color:var(--text-3)">em ${_pmFmtD(String(st.fechadoEm || '').slice(0, 10))} por ${_e(st.fechadoPor || '—')}${String(st.fechadoEm || '').slice(0, 10) > prazo ? ' · <b style="color:#DC2626">fora do prazo</b>' : ''}</span>`
+    : atrasado ? '<span class="tag tag-red">Atrasado — não fechado</span>' : it.length ? '<span class="tag tag-blue">Em lançamento (rascunho)</span>' : '<span class="tag tag-gray">Não lançado</span>';
+  const k = (v, l, s, c) => `<div class="card"><div class="card-body" style="padding:14px 16px"><div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)">${l}</div><div style="font-size:24px;font-weight:800;margin-top:4px;${c ? 'color:' + c : ''}">${v}</div><div style="font-size:12px;color:var(--text-3)">${s || ''}</div></div></div>`;
+  const encs = [...new Set(it.map(x => x.encNome))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  let nAj = 0; const sem = {}; it.forEach(x => { const ss = _pmSemanasDoItem(obra, mes, x); sem[x.id] = ss; nAj += ss.filter(p => (p.ajustes || []).length).length; });
+  const linhas = encs.map(en => { const L = it.filter(x => x.encNome === en).sort((a, b) => (a.frente + a.servico).localeCompare(b.frente + b.servico));
+    return `<tr style="background:var(--bg)"><td colspan="7" style="font-weight:800">👷 ${_e(en)}${L[0].encMat ? ' <span style="font-weight:400;color:var(--text-3)">· ' + _e(L[0].encMat) + '</span>' : ''} <span style="font-weight:400;color:var(--text-3);font-size:12px">· ${L.length} meta(s)</span></td></tr>` + L.map(x => {
+      const fe = f[_pmK(x)] || 0, aj = fech ? _pmAjustado(obra, mes, x) : null, pc = x.qtd ? Math.round(fe / x.qtd * 100) : 0, dif = aj == null ? 0 : aj - x.qtd;
+      return `<tr><td><b>${_e(x.frente)}</b><div style="font-size:12px;color:var(--text-3)">${_e(nomeFr(x.frente))}</div></td><td>${_e(x.servico)}${x.obs ? '<div style="font-size:12px;color:var(--text-3)">' + _e(x.obs) + '</div>' : ''}</td>
+        <td style="text-align:right;white-space:nowrap"><b>${_n1(x.qtd)}</b> ${_e(x.unid || '')}<div style="font-size:11.5px;color:var(--text-3)">${_n1(x.qtd / dias)}/dia útil</div></td>
+        <td style="text-align:right;white-space:nowrap">${aj == null ? '<span style="color:var(--text-3)">ao fechar</span>' : `${_n1(aj)} ${_e(x.unid || '')}<div style="font-size:11.5px;color:${Math.abs(dif) < 0.005 ? 'var(--text-3)' : '#B45309'}">${Math.abs(dif) < 0.005 ? 'sem ajuste' : (dif > 0 ? '+' : '') + _n1(dif) + ' nas semanas'}</div>`}</td>
+        <td style="text-align:right;white-space:nowrap">${_n1(fe)} ${_e(x.unid || '')}</td>
+        <td style="min-width:110px"><div style="display:flex;align-items:center;gap:6px"><div style="flex:1;height:8px;border-radius:6px;background:var(--border)"><div style="height:100%;border-radius:6px;width:${Math.min(100, pc)}%;background:${pc >= 100 ? '#16A34A' : '#2563EB'}"></div></div><b style="font-size:12px;min-width:36px;text-align:right">${pc}%</b></div></td>
+        <td style="white-space:nowrap;text-align:right">${fech ? `<button class="btn btn-outline btn-sm" onclick="pmVerSemanas('${_e(x.id)}')">Semanas</button>` : `<button class="btn btn-outline btn-sm" onclick="pmEditar('${_e(x.id)}')">Editar</button> <button class="btn btn-outline btn-sm" onclick="pmExcluir('${_e(x.id)}')" title="Excluir">🗑</button>`}</td></tr>`; }).join(''); }).join('');
+  const hist = st && (st.historico || []).length ? `<div style="font-size:11.5px;color:var(--text-3);margin-top:6px">Histórico: ${st.historico.map(h => _pmFmtD(String(h.em || '').slice(0, 10)) + ' ' + _e(h.acao) + ' por ' + _e(h.por || '—') + (h.motivo ? ' (' + _e(h.motivo) + ')' : '')).join(' · ')}</div>` : '';
+  corpo.innerHTML = `<div class="card" style="margin-bottom:12px;border-left:4px solid ${fech ? '#16A34A' : atrasado ? '#DC2626' : '#2563EB'}"><div class="card-body" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center">
+      <div><div style="font-weight:800;font-size:15px">Mensal de ${_e(_pmTxt(mes))} ${stTxt}</div>
+        <div style="font-size:12.5px;color:var(--text-3);margin-top:3px">Prazo para lançar e fechar: <b>${_pmFmtD(prazo)}</b> (todo dia 30 do mês anterior). ${dias} dias úteis no mês (seg. a sáb.). ${fech ? 'Fechado = travado; ajuste nas semanas da Programação semanal — o previsto do mensal fica guardado.' : 'Ao fechar, o mês é dividido nas semanas da Programação semanal.'}</div>${hist}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${fech ? `<button class="btn btn-outline btn-sm" onclick="_pgSem=_pgSeg('${mes}-01'<_hojeLocal()?_hojeLocal():'${mes}-01');_pgIr('programacao')">Ver semanas</button>${_ehAdmin() ? '<button class="btn btn-outline btn-sm" onclick="pmReabrir()">Reabrir (Admin)</button>' : ''}` : (it.length ? '<button class="btn btn-primary" onclick="pmFechar()">✓ Fechar o mensal e gerar as semanas</button>' : '')}</div></div></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px">
+      ${k(encs.length, 'Encarregados com meta', _pmEncs(obra).length + ' encarregado(s) na obra')}${k(it.length, 'Metas no mês', new Set(it.map(x => x.frente)).size + ' frente(s)')}
+      ${k(fech ? nAj : '—', 'Semanas ajustadas', fech ? 'itens de semana diferentes do mensal' : 'depois de fechar')}
+      ${k(it.length ? it.filter(x => (f[_pmK(x)] || 0) >= x.qtd).length + '/' + it.length : '—', 'Metas do mês atingidas', 'produção lançada no mês pelo encarregado')}</div>
+    <div class="card"><div class="card-body">${it.length ? `<div class="table-wrap"><table><thead><tr><th>Frente</th><th>Serviço</th><th style="text-align:right">Meta do mês (mensal)</th><th style="text-align:right">Programado nas semanas</th><th style="text-align:right">Feito no mês</th><th>%</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>
+      <div style="font-size:11.5px;color:var(--text-3);margin-top:8px">Feito = produção que o encarregado lançou no app no mês (pendentes e aprovados). Programado nas semanas = soma das semanas depois dos ajustes (semanas que viram o mês contam só a parte deste mês).</div>`
+      : `<div style="text-align:center;padding:26px;color:var(--text-3)">Nada lançado para ${_e(_pmTxt(mes))}.<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn btn-primary" onclick="pmEditar()">+ Meta</button><button class="btn btn-outline" onclick="pmModelo()">⬇ Modelo</button><button class="btn btn-outline" onclick="pmImportar()">⬆ Importar</button>${_pmItens(obra, _pmAddMes(mes, -1)).length ? '<button class="btn btn-outline" onclick="pmCopiarAnterior()">Copiar o mês anterior</button>' : ''}</div></div>`}</div></div>`;
+}
+function pmMesNav(d) { _pmMes = d === 0 ? _pmMesDe() : _pmAddMes(_pmMes, d); renderPlanMensal(); }
+function pmEditar(id) {
+  const obra = _pgObraSel('pm-obra'); if (!obra) { toast('Escolha a obra.', 'error'); return; }
+  if (_pmFechado(obra, _pmMes)) { toast('O mensal de ' + _pmTxt(_pmMes) + ' está fechado. Ajuste nas semanas da Programação semanal.', 'error'); return; }
+  const x = id ? (dados.planMensal || []).find(y => y.id === id) : null, frs = _pgFrentesObra(obra), svs = _pgServicosObra(obra), encs = _pmEncs(obra, x && x.encNome), dias = _pmDias(_pmMes).length;
+  if (!document.getElementById('modal-pm')) document.body.insertAdjacentHTML('beforeend', `<div class="modal-overlay" id="modal-pm"><div class="modal" style="max-width:520px"><div class="modal-header"><span class="modal-title" id="pm-m-tit"></span><button class="modal-close" onclick="closeModal('modal-pm')">×</button></div><div class="modal-body" id="pm-m-body"></div><div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('modal-pm')">Cancelar</button><button class="btn btn-primary" onclick="pmSalvar()">Salvar</button></div></div></div>`);
+  document.getElementById('pm-m-tit').textContent = (x ? 'Editar meta' : 'Meta do mês') + ' · ' + _pmTxt(_pmMes);
+  document.getElementById('pm-m-body').innerHTML = `<input type="hidden" id="pm-id" value="${_e(x ? x.id : '')}">
+    <div class="form-group"><label class="form-label">Encarregado *</label><select class="form-control" id="pm-enc"><option value="">Escolha…</option>${encs.map(e => `<option value="${_e(e.nome)}" data-m="${_e(e.mat)}" ${x && _pgEncN(x.encNome) === _pgEncN(e.nome) ? 'selected' : ''}>${_e(e.nome)}${e.mat ? ' · ' + _e(e.mat) : ''}</option>`).join('')}</select>
+      ${encs.length ? '' : '<div style="font-size:12px;color:#DC2626;margin-top:4px">Nenhum encarregado na obra. Marque "Apropriador = Sim" nos funcionários que são encarregados.</div>'}</div>
+    <div class="form-group"><label class="form-label">Frente de serviço *</label><select class="form-control" id="pm-frente"><option value="">Escolha…</option>${frs.map(f => `<option value="${_e(f.cod)}" ${x && x.frente === f.cod ? 'selected' : ''}>${_e(f.cod + (f.desc ? ' · ' + f.desc : ''))}</option>`).join('')}</select></div>
+    <div class="form-group"><label class="form-label">Serviço *</label><select class="form-control" id="pm-serv"><option value="">Escolha…</option>${svs.map(s => `<option value="${_e(s.nome)}" data-u="${_e(s.unid)}" ${x && x.servico === s.nome ? 'selected' : ''}>${_e(s.nome)}${s.unid ? ' (' + _e(s.unid) + ')' : ''}</option>`).join('')}</select></div>
+    <div class="form-group"><label class="form-label">Meta do mês *</label><div style="display:flex;gap:8px;align-items:center"><input class="form-control" id="pm-qtd" type="number" min="0" step="any" value="${x ? _e(x.qtd) : ''}" style="max-width:180px"><b id="pm-un">${_e(x ? x.unid || '' : '')}</b></div>
+      <div style="font-size:12px;color:var(--text-3);margin-top:4px" id="pm-dica"></div></div>
+    <div class="form-group"><label class="form-label">Observação</label><input class="form-control" id="pm-obs" value="${_e(x ? x.obs || '' : '')}"></div>`;
+  const dica = () => { const o = document.getElementById('pm-serv').selectedOptions[0], sv = o ? o.value : '', vig = orcVigente(obra), i = vig && (vig.itens || []).find(y => y.servico === sv);
+    document.getElementById('pm-un').textContent = (o && o.dataset.u) || '';
+    document.getElementById('pm-dica').textContent = i && i.prodDia ? 'Referência do orçamento: ' + _n1(i.prodDia) + ' ' + (i.unid || '') + '/dia por equipe × ' + dias + ' dias úteis = ' + _n1(i.prodDia * dias) + ' ' + (i.unid || '') + ' no mês' : dias + ' dias úteis no mês (seg. a sáb.)'; };
+  document.getElementById('pm-serv').addEventListener('change', dica); dica();
+  openModal('modal-pm');
+}
+async function _pmGravar(reg) { await fbSave('planMensal', reg.id, reg); const l = dados.planMensal || (dados.planMensal = []), i = l.findIndex(x => x.id === reg.id); if (i >= 0) l[i] = reg; else l.push(reg); }
+async function pmSalvar() {
+  const g = k => document.getElementById(k), obra = _pgObraSel('pm-obra'), id = g('pm-id').value, ant = id ? (dados.planMensal || []).find(x => x.id === id) : null;
+  const es = g('pm-enc'), encNome = es.value, encMat = es.selectedOptions[0] ? es.selectedOptions[0].dataset.m || '' : '', frente = g('pm-frente').value, serv = g('pm-serv').value, qtd = parseFloat(String(g('pm-qtd').value).replace(',', '.'));
+  if (!encNome || !frente || !serv || !(qtd > 0)) { toast('Preencha encarregado, frente, serviço e meta do mês.', 'error'); return; }
+  const mes = ant ? ant.mes : _pmMes; if (_pmFechado(obra, mes)) { toast('O mensal está fechado.', 'error'); return; }
+  if (_pmItens(obra, mes).some(x => x.id !== id && _pmK(x) === frente + '|' + serv + '|' + _pgEncN(encNome))) { toast('Esse encarregado já tem meta desse serviço nessa frente no mês. Edite a que já existe.', 'error'); return; }
+  const agora = new Date().toISOString(), quem = usuarioLogado ? usuarioLogado.nome : '';
+  const reg = { ...(ant || {}), id: id || 'pm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), obra, mes, encNome, encMat, frente, servico: serv, unid: (_pgServicosObra(obra).find(s => s.nome === serv) || {}).unid || '', qtd, obs: g('pm-obs').value.trim(), atualizadoEm: agora, atualizadoPor: quem };
+  if (!ant) { reg.criadoEm = agora; reg.criadoPor = quem; }
+  try { await _pmGravar(reg); } catch (e) { toast('Não consegui salvar: ' + (e.code || e.message), 'error'); return; }
+  closeModal('modal-pm'); renderPlanMensal(); toast('Meta salva.');
+}
+async function pmExcluir(id) { const x = (dados.planMensal || []).find(y => y.id === id); if (!x || _pmFechado(x.obra, x.mes) || !confirm('Tirar a meta de ' + x.encNome + ' (' + x.frente + ' · ' + x.servico + ')?')) return;
+  try { await fbDelete('planMensal', id); } catch (e) {} dados.planMensal = (dados.planMensal || []).filter(y => y.id !== id); renderPlanMensal(); }
+async function pmCopiarAnterior() {
+  const obra = _pgObraSel('pm-obra'), mes = _pmMes; if (!obra || _pmFechado(obra, mes)) return;
+  const de = _pmItens(obra, _pmAddMes(mes, -1)), ja = _pmItens(obra, mes), agora = new Date().toISOString(), quem = usuarioLogado ? usuarioLogado.nome : '';
+  const novos = de.filter(x => !ja.some(y => _pmK(y) === _pmK(x))).map((x, i) => ({ id: 'pm' + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 4), obra, mes, encNome: x.encNome, encMat: x.encMat || '', frente: x.frente, servico: x.servico, unid: x.unid, qtd: x.qtd, obs: '', criadoEm: agora, criadoPor: quem, atualizadoEm: agora, atualizadoPor: quem }));
+  if (!novos.length) { toast('Nada novo para copiar.'); return; }
+  for (const n of novos) { try { await _pmGravar(n); } catch (e) {} }
+  renderPlanMensal(); toast(novos.length + ' meta(s) copiada(s) de ' + _pmTxt(_pmAddMes(mes, -1)) + '. Ajuste as quantidades.');
+}
+// FECHAR: trava o mês e gera/atualiza as semanas da Programação semanal
+async function pmFechar() {
+  const obra = _pgObraSel('pm-obra'), mes = _pmMes, it = _pmItens(obra, mes); if (!obra || !it.length) return;
+  const sems = _pmSemanas(mes), segs = Object.keys(sems).sort(), hoje = _hojeLocal(), prazo = _pmPrazo(mes);
+  if (!confirm(`Fechar o mensal de ${_pmTxt(mes)}?\n\n${it.length} meta(s) de ${new Set(it.map(x => x.encNome)).size} encarregado(s).\nO mês será dividido em ${segs.length} semana(s) da Programação semanal, pelos dias úteis de cada semana.\n\nDepois de fechado o mensal fica TRAVADO (é a memória do previsto). Os ajustes passam a ser feitos na semana, com motivo.${hoje > prazo ? '\n\n⚠ Fora do prazo (era ' + _pmFmtD(prazo) + ') — vai ficar registrado.' : ''}`)) return;
+  const n = await _pmGerarSemanas(obra, mes);
+  const agora = new Date().toISOString(), quem = usuarioLogado ? usuarioLogado.nome : '', ant = _pmSt(obra, mes);
+  const st = { ...(ant || {}), id: 'st_' + obra + '_' + mes, tipo: 'status', obra, mes, status: 'fechado', fechadoEm: agora, fechadoPor: quem, prazo, historico: [...((ant && ant.historico) || []), { acao: 'fechado', em: agora, por: quem }] };
+  try { await _pmGravar(st); } catch (e) { toast('Não consegui fechar: ' + (e.code || e.message), 'error'); return; }
+  renderPlanMensal(); try { _agendarResumoObras(); } catch (e) {}
+  toast('Mensal de ' + _pmTxt(mes) + ' fechado · ' + n + ' item(ns) de semana gerado(s)/atualizado(s).');
+}
+async function _pmGerarSemanas(obra, mes) {
+  const it = _pmItens(obra, mes), sems = _pmSemanas(mes), segs = Object.keys(sems).sort(), tot = segs.reduce((t, s) => t + sems[s], 0);
+  const agora = new Date().toISOString(), quem = usuarioLogado ? usuarioLogado.nome : '', l = dados.programacao || (dados.programacao = []), mud = new Map(), ids = new Set(it.map(x => x.id));
+  it.forEach(x => { let resto = +x.qtd || 0;
+    segs.forEach((s, i) => { const q = i === segs.length - 1 ? Math.round(resto * 100) / 100 : Math.round((+x.qtd || 0) * sems[s] / tot * 100) / 100; resto -= q;
+      let p = mud.get('k|' + s + '|' + _pmK(x)) || l.find(y => y.obra === obra && y.semana === s && y.frente === x.frente && y.servico === x.servico && _pgEncN(y.encNome) === _pgEncN(x.encNome));
+      if (!p) p = { id: 'pg' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), obra, semana: s, frente: x.frente, servico: x.servico, unid: x.unid, qtd: 0, obs: '', encNome: x.encNome, encMat: x.encMat || '', origem: 'mensal', criadoEm: agora, criadoPor: quem };
+      else p = { ...p };
+      const porMes = { ...(p.porMes || {}), [mes]: { pm: x.id, qtd: q } }, qm = Math.round(Object.values(porMes).reduce((t, v) => t + (+v.qtd || 0), 0) * 100) / 100;
+      const ajustado = (p.ajustes || []).length > 0;
+      if (p.origem === 'mensal' || !p.qtd) { if (!ajustado) p.qtd = qm; }
+      else if (p.qtdMensal == null && Math.abs((+p.qtd || 0) - qm) > 1e-9) p.ajustes = [...(p.ajustes || []), { de: qm, para: +p.qtd, motivo: 'já estava programado na semana antes do mensal', em: agora, por: quem }];
+      Object.assign(p, { porMes, qtdMensal: qm, encMat: p.encMat || x.encMat || '', atualizadoEm: agora, atualizadoPor: quem });
+      mud.set('k|' + s + '|' + _pmK(x), p); mud.set(p.id, p); }); });
+  // itens de semana deste mês cuja meta saiu do mensal (reaberto e excluída)
+  const apagar = [];
+  l.filter(p => p.obra === obra && p.porMes && p.porMes[mes] && !ids.has(p.porMes[mes].pm) && !mud.has(p.id)).forEach(p0 => { const p = { ...p0, porMes: { ...p0.porMes } }; delete p.porMes[mes];
+    const qm = Math.round(Object.values(p.porMes).reduce((t, v) => t + (+v.qtd || 0), 0) * 100) / 100;
+    if (!Object.keys(p.porMes).length && !(p.ajustes || []).length && !_pgFI(_pgFeito(obra, p.semana), p)) { apagar.push(p.id); return; }
+    p.qtdMensal = qm; if (!(p.ajustes || []).length) p.qtd = qm; mud.set(p.id, p); });
+  const regs = [...new Map([...mud.entries()].filter(([k]) => !k.startsWith('k|')).map(([k, v]) => [v.id, v])).values()];
+  for (let i = 0; i < regs.length; i += 40) await Promise.all(regs.slice(i, i + 40).map(r => fbSave('programacao', r.id, r).catch(() => {})));
+  for (const id of apagar) { try { await fbDelete('programacao', id); } catch (e) {} }
+  regs.forEach(r => { const j = l.findIndex(p => p.id === r.id); if (j >= 0) l[j] = r; else l.push(r); });
+  dados.programacao = l.filter(p => !apagar.includes(p.id));
+  return regs.length;
+}
+async function pmReabrir() {
+  if (!_ehAdmin()) { toast('Só o Admin reabre o mensal.', 'error'); return; }
+  const obra = _pgObraSel('pm-obra'), mes = _pmMes, st = _pmSt(obra, mes); if (!st) return;
+  const motivo = prompt('Motivo para reabrir o mensal de ' + _pmTxt(mes) + ' (fica no histórico):'); if (!motivo || !motivo.trim()) return;
+  const agora = new Date().toISOString(), quem = usuarioLogado ? usuarioLogado.nome : '';
+  await _pmGravar({ ...st, status: 'aberto', historico: [...(st.historico || []), { acao: 'reaberto', em: agora, por: quem, motivo: motivo.trim() }] });
+  renderPlanMensal(); toast('Mensal reaberto. As semanas já geradas ficam; ao fechar de novo elas são atualizadas (as que tiveram ajuste mantêm o ajuste).');
+}
+function pmVerSemanas(id) {
+  const x = (dados.planMensal || []).find(y => y.id === id); if (!x) return;
+  const ss = _pmSemanasDoItem(x.obra, x.mes, x).sort((a, b) => a.semana.localeCompare(b.semana));
+  if (!document.getElementById('modal-pms')) document.body.insertAdjacentHTML('beforeend', `<div class="modal-overlay" id="modal-pms"><div class="modal" style="max-width:640px"><div class="modal-header"><span class="modal-title" id="pms-tit"></span><button class="modal-close" onclick="closeModal('modal-pms')">×</button></div><div class="modal-body" id="pms-body"></div><div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('modal-pms')">Fechar</button></div></div></div>`);
+  document.getElementById('pms-tit').textContent = x.encNome + ' · ' + x.frente + ' · ' + x.servico;
+  document.getElementById('pms-body').innerHTML = `<div style="font-size:13px;margin-bottom:8px">Meta do mês (${_e(_pmTxt(x.mes))}): <b>${_n1(x.qtd)} ${_e(x.unid || '')}</b></div><div class="table-wrap"><table><thead><tr><th>Semana</th><th style="text-align:right">Mensal</th><th style="text-align:right">Programado</th><th style="text-align:right">Feito</th><th>Ajustes</th></tr></thead><tbody>
+    ${ss.map(p => `<tr><td>${_e(_pgTxtSemana(p.semana))}</td><td style="text-align:right">${_n1(p.qtdMensal)}</td><td style="text-align:right"><b>${_n1(p.qtd)}</b></td><td style="text-align:right">${_n1(_pgFI(_pgFeito(p.obra, p.semana), p))}</td>
+      <td style="font-size:12px">${(p.ajustes || []).map(a => _pmFmtD(String(a.em || '').slice(0, 10)) + ': ' + _n1(a.de) + ' → ' + _n1(a.para) + (a.motivo ? ' · ' + _e(a.motivo) : '') + (a.por ? ' (' + _e(a.por) + ')' : '')).join('<br>') || '<span style="color:var(--text-3)">—</span>'}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--text-3)">Nenhuma semana gerada.</td></tr>'}</tbody></table></div>
+    <div style="font-size:11.5px;color:var(--text-3);margin-top:6px">Semana que vira o mês: o "Mensal" soma a parte de cada mês já fechado.</div>`;
+  openModal('modal-pms');
+}
+// planilha do mensal
+function pmModelo() {
+  const obra = _pgObraSel('pm-obra'); if (!obra) { toast('Escolha a obra.', 'error'); return; }
+  const frs = _pgFrentesObra(obra), svs = _pgServicosObra(obra), encs = _pmEncs(obra), vig = orcVigente(obra), dias = _pmDias(_pmMes).length;
+  let base = _pmItens(obra, _pmMes), comQ = true; if (!base.length) { base = _pmItens(obra, _pmAddMes(_pmMes, -1)); comQ = false; }
+  const P = [['Encarregado * (matrícula ou nome)', 'Frente *', 'Serviço *', 'Meta do mês *', 'Unid.', 'Observação']].concat(base.map(x => [x.encMat || x.encNome, x.frente, x.servico, comQ ? +x.qtd : '', x.unid || '', comQ ? x.obs || '' : '']));
+  if (!base.length) P.push(['', '', '', '', '', '']);
+  const L = [['Encarregados', 'Matrícula', '', 'Frentes', 'Descrição', '', 'Serviços', 'Unid.', 'Orçamento: prod./dia', 'Orçamento × ' + dias + ' dias']];
+  for (let i = 0; i < Math.max(encs.length, frs.length, svs.length); i++) { const e = encs[i], f = frs[i], s = svs[i], o = s && vig && (vig.itens || []).find(y => y.servico === s.nome);
+    L.push([e ? e.nome : '', e ? e.mat : '', '', f ? f.cod : '', f ? f.desc || '' : '', '', s ? s.nome : '', s ? s.unid : '', o && o.prodDia ? +o.prodDia : '', o && o.prodDia ? +o.prodDia * dias : '']); }
+  const AJ = [['Planejamento mensal — ' + _pmTxt(_pmMes)], [''], ['1. Uma linha por encarregado + frente + serviço, com a meta do MÊS inteiro.'], ['2. Encarregado: matrícula (ou o nome como está na aba Listas). Frente: o código. Serviço: o nome exatamente como na aba Listas.'],
+    ['3. Prazo: lançar e fechar até o dia ' + _pmFmtD(_pmPrazo(_pmMes)) + '.'], ['4. No painel: Planejamento mensal → obra → mês → ⬆ Importar. Depois confira e clique em "Fechar o mensal e gerar as semanas".'],
+    ['5. Fechado, o mensal fica travado (memória do previsto). Os ajustes são feitos na Programação semanal, com motivo.']];
+  const wb = XLSX.utils.book_new(), sh = (rows, w) => { const s = XLSX.utils.aoa_to_sheet(rows); s['!cols'] = w.map(x => ({ wch: x })); return s; };
+  XLSX.utils.book_append_sheet(wb, sh(P, [30, 12, 38, 16, 8, 34]), 'Mensal'); XLSX.utils.book_append_sheet(wb, sh(L, [30, 12, 3, 12, 32, 3, 38, 8, 18, 18]), 'Listas'); XLSX.utils.book_append_sheet(wb, sh(AJ, [120]), 'Como preencher');
+  const o = (dados.obras || []).find(y => y.id === obra) || {};
+  XLSX.writeFile(wb, 'Planejamento mensal - ' + String(o.cod || o.nome || 'obra').replace(/[\\/:*?"<>|]+/g, '-') + ' - ' + _pmMes + '.xlsx');
+}
+function pmImportar() {
+  const obra = _pgObraSel('pm-obra'); if (!obra) { toast('Escolha a obra.', 'error'); return; }
+  if (_pmFechado(obra, _pmMes)) { toast('O mensal de ' + _pmTxt(_pmMes) + ' está fechado.', 'error'); return; }
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xls,.csv';
+  inp.onchange = () => { const f = inp.files[0]; if (!f) return; const r = new FileReader(); r.onload = e => { try { _pmxProcessar(XLSX.read(e.target.result, { type: 'binary', cellDates: true })); } catch (x) { toast('Não consegui ler a planilha: ' + x.message, 'error'); } }; r.readAsBinaryString(f); };
+  inp.click();
+}
+async function _pmxProcessar(wb) {
+  const obra = _pgObraSel('pm-obra'), mes = _pmMes, nm = wb.SheetNames.find(s => _orcxNorm(s) === 'mensal') || wb.SheetNames[0];
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[nm], { header: 1, defval: '' }).slice(1), frs = _pgFrentesObra(obra), svs = _pgServicosObra(obra), avisos = [], M = new Map();
+  rows.forEach((r, i) => { const [en, fr, sv, q, , obs] = r, ln = 'Linha ' + (i + 2); if (!String(en).trim() && !String(fr).trim() && !String(sv).trim() && !q) return;
+    const e = _pmAchaEnc(obra, en); if (!e) { avisos.push(ln + ': encarregado "' + en + '" não encontrado — ignorada.'); return; }
+    const f = frs.find(x => _orcxNorm(x.cod) === _orcxNorm(fr)) || frs.find(x => _orcxNorm(x.desc || x.nome) === _orcxNorm(fr)); if (!f) { avisos.push(ln + ': frente "' + fr + '" não existe — ignorada.'); return; }
+    const s = svs.find(x => _orcxNorm(x.nome) === _orcxNorm(sv)); if (!s) { avisos.push(ln + ': serviço "' + sv + '" não existe — ignorada.'); return; }
+    const qtd = _orcxNum(q); if (!(qtd > 0)) { avisos.push(ln + ': sem meta — ignorada.'); return; }
+    const k = f.cod + '|' + s.nome + '|' + _pgEncN(e.nome); if (M.has(k)) avisos.push(ln + ': repetida — ficou a última.');
+    M.set(k, { encNome: e.nome, encMat: e.mat || '', frente: f.cod, servico: s.nome, unid: s.unid, qtd, obs: String(obs || '').trim() }); });
+  const L = [...M.values()]; if (!L.length) { toast('Nada válido para importar.' + (avisos.length ? ' ' + avisos[0] : ''), 'error'); return; }
+  const ja = _pmItens(obra, mes), nAt = L.filter(x => ja.some(y => _pmK(y) === _pmK(x))).length;
+  if (!confirm(`Importar o mensal de ${_pmTxt(mes)}?\n\n${L.length} meta(s) de ${new Set(L.map(x => x.encNome)).size} encarregado(s) · ${L.length - nAt} nova(s) · ${nAt} atualizada(s)${avisos.length ? '\n\nAvisos (' + avisos.length + '):\n· ' + avisos.slice(0, 8).join('\n· ') + (avisos.length > 8 ? '\n· …' : '') : ''}`)) return;
+  const agora = new Date().toISOString(), quem = usuarioLogado ? usuarioLogado.nome : '';
+  const regs = L.map((x, i) => { const a = ja.find(y => _pmK(y) === _pmK(x)); return a ? { ...a, ...x, atualizadoEm: agora, atualizadoPor: quem } : { id: 'pm' + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 4), obra, mes, ...x, criadoEm: agora, criadoPor: quem, atualizadoEm: agora, atualizadoPor: quem, origem: 'planilha' }; });
+  for (let i = 0; i < regs.length; i += 40) await Promise.all(regs.slice(i, i + 40).map(r => _pmGravar(r).catch(() => {})));
+  renderPlanMensal(); toast('Mensal importado: ' + regs.length + ' meta(s).' + (avisos.length ? ' ' + avisos.length + ' aviso(s).' : ''));
+}
+// Excel: mensal × semanas × feito + todos os ajustes (a memória)
+function pmExcel() {
+  const obra = _pgObraSel('pm-obra'); if (!obra) return toast('Escolha a obra.', 'error');
+  const mes = _pmMes, it = _pmItens(obra, mes), f = _pmFeito(obra, mes), st = _pmSt(obra, mes);
+  const A = [['Mês', 'Encarregado', 'Matrícula', 'Frente', 'Serviço', 'Unid.', 'Meta do mês (mensal)', 'Programado nas semanas (ajustado)', 'Diferença', 'Feito no mês', '% da meta']]
+    .concat(it.map(x => { const aj = _pmFechado(obra, mes) ? +_pmAjustado(obra, mes, x).toFixed(2) : ''; const fe = +(f[_pmK(x)] || 0).toFixed(2); return [_pmTxt(mes), x.encNome, x.encMat || '', x.frente, x.servico, x.unid || '', +x.qtd, aj, aj === '' ? '' : +(aj - x.qtd).toFixed(2), fe, x.qtd ? Math.round(fe / x.qtd * 100) : 0]; }));
+  const S = [['Semana', 'Encarregado', 'Frente', 'Serviço', 'Unid.', 'Previsto no mensal', 'Programado', 'Feito', 'Ajuste (de → para)', 'Motivo', 'Quem', 'Quando']];
+  (dados.programacao || []).filter(p => p.obra === obra && p.porMes && p.porMes[mes]).sort((a, b) => (a.semana + a.encNome + a.frente).localeCompare(b.semana + b.encNome + b.frente)).forEach(p => {
+    const fe = +_pgFI(_pgFeito(obra, p.semana), p).toFixed(2), base = [_pgTxtSemana(p.semana), p.encNome || '', p.frente, p.servico, p.unid || '', +p.qtdMensal || 0, +p.qtd || 0, fe];
+    if (!(p.ajustes || []).length) S.push(base.concat(['', '', '', '']));
+    else p.ajustes.forEach(a => S.push(base.concat([_n1(a.de) + ' → ' + _n1(a.para), a.motivo || '', a.por || '', _pmFmtD(String(a.em || '').slice(0, 10)) + ' ' + String(a.em || '').slice(11, 16)]))); });
+  const H = [['Status', 'Prazo', 'Fechado em', 'Fechado por'], [st ? st.status : 'não lançado', _pmFmtD(_pmPrazo(mes)), st && st.fechadoEm ? _pmFmtD(st.fechadoEm.slice(0, 10)) : '', st ? st.fechadoPor || '' : ''], [], ['Histórico']].concat(((st && st.historico) || []).map(h => [h.acao, _pmFmtD(String(h.em || '').slice(0, 10)), h.por || '', h.motivo || '']));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(A), 'Mensal x feito'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(S), 'Semanas e ajustes'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(H), 'Status');
+  XLSX.writeFile(wb, 'Planejamento mensal - ' + (getNomeObra(obra) || obra).replace(/[^\w-]+/g, '_').slice(0, 40) + ' - ' + mes + '.xlsx');
+}
+// ── resumo para o app do encarregado: mês, semana e dia
+(function () {
+  const oR = _resumoObra;
+  _resumoObra = function (obra) {
+    let r = null; try { r = oR.apply(this, arguments); } catch (e) {}
+    try {
+      const hoje = _hojeLocal(), mes = _pmMesDe(hoje), seg = _pgSeg(hoje), dias = _pmDias(mes), fM = _pmFeito(obra, mes, hoje), fS = _pgFeito(obra, seg, hoje);
+      const itM = _pmFechado(obra, mes) ? _pmItens(obra, mes) : [], itS = _pgItens(obra, seg).filter(p => p.encNome);
+      if (!itM.length && !itS.length) return r;
+      r = r || { obra, versao: '', servicos: [] };
+      const frs = _pgFrentesObra(obra), E = {}, key = (nome, mat) => mat ? 'm:' + mat : 'n:' + _pgEncN(nome);
+      const item = (enc, mat, fr, sv, un) => { const k = key(enc, mat), e = E[k] || (E[k] = { nome: enc, mat: mat || '', itens: [] });
+        let x = e.itens.find(y => y.frente === fr && y.servico === sv); if (!x) { x = { frente: fr, frNome: ((frs.find(f => f.cod === fr) || {}).desc || ''), servico: sv, unid: un || '', mes: 0, mesFeito: 0, sem: 0, semMensal: null, semFeito: 0, diasSem: 0, aj: 0 }; e.itens.push(x); } return x; };
+      itM.forEach(x => { const y = item(x.encNome, x.encMat, x.frente, x.servico, x.unid); y.mes = +x.qtd || 0; y.mesFeito = +(fM[_pmK(x)] || 0).toFixed(2); });
+      itS.forEach(p => { const y = item(p.encNome, p.encMat, p.frente, p.servico, p.unid); y.sem += +p.qtd || 0; y.semFeito += _pgFI(fS, p); if (p.qtdMensal != null) y.semMensal = (y.semMensal || 0) + (+p.qtdMensal || 0); y.aj += (p.ajustes || []).length;
+        y.diasSem = Math.max(y.diasSem, p.porMes ? Object.keys(p.porMes).reduce((t, m) => t + (_pmSemanas(m)[seg] || 0), 0) : 6);
+        if (!y.mesFeito && !y.mes) y.mesFeito = +(fM[p.frente + '|' + p.servico + '|' + _pgEncN(p.encNome)] || 0).toFixed(2); });
+      Object.values(E).forEach(e => e.itens.forEach(y => { y.semFeito = +y.semFeito.toFixed(2); if (!y.diasSem) y.diasSem = 6; }));
+      const diasSemRest = [0, 1, 2, 3, 4, 5].map(i => _pgAdd(seg, i)).filter(d => d >= hoje).length;
+      r.metas = { mes, mesTxt: _pmTxt(mes), seg, fim: _pgAdd(seg, 5), ate: hoje, diasMes: dias.length, diasMesRest: dias.filter(d => d >= hoje).length, diasSemRest, enc: E };
+    } catch (e) {}
+    return r;
+  };
+})();
+// ── menu, tela, dados
+(function () {
+  const $ = id => document.getElementById(id), sb = document.querySelector('.sidebar'), ref = $('page-programacao');
+  if (ref && !$('page-planmensal')) ref.insertAdjacentHTML('beforebegin', `
+    <div class="page" id="page-planmensal"><div class="page-header"><div><div class="page-title">Planejamento mensal</div><div class="page-sub">Meta do mês por encarregado × frente × serviço · lançar e fechar todo dia 30 · vira as semanas da Programação</div></div>
+      <div class="btn-group"><select class="form-control" id="pm-obra" onchange="renderPlanMensal()" style="min-width:220px"></select><button class="btn btn-outline btn-sm" onclick="pmExcel()">⬇ Excel</button><button class="btn btn-outline btn-sm" id="pm-btn-mod" onclick="pmModelo()">⬇ Modelo</button><button class="btn btn-outline btn-sm" id="pm-btn-imp" onclick="pmImportar()">⬆ Importar</button><button class="btn btn-outline btn-sm" id="pm-btn-cop" onclick="pmCopiarAnterior()">Copiar mês anterior</button><button class="btn btn-primary btn-sm" id="pm-btn-add" onclick="pmEditar()">+ Meta</button></div></div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="pmMesNav(-1)" aria-label="Mês anterior">◀</button><b id="pm-mes" style="min-width:230px;text-align:center"></b><button class="btn btn-outline btn-sm" onclick="pmMesNav(1)" aria-label="Próximo mês">▶</button><button class="btn btn-outline btn-sm" onclick="pmMesNav(0)">Mês atual</button></div>
+      <div id="pm-corpo"></div></div>`);
+  const pgNav = sb && sb.querySelector(`.nav-item[onclick*="showPage('programacao'"]`);
+  if (pgNav && !sb.querySelector(`.nav-item[onclick*="showPage('planmensal'"]`)) pgNav.insertAdjacentHTML('beforebegin', `
+    <div class="nav-item" onclick="showPage('planmensal',this)" title="Planejamento mensal"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="7" y1="13" x2="17" y2="13"/><line x1="7" y1="17" x2="13" y2="17"/></svg><span>Planejamento mensal</span></div>`);
+  dados.planMensal = dados.planMensal || [];
+  try { _COLS_AO_VIVO.push('planMensal'); } catch (e) {}
+  const carregar = async fn => { if (!(db && _firebaseReady)) return; const [a, b] = await Promise.all([fbLoadAll('planMensal').catch(() => null), fbLoadAll('programacao').catch(() => null)]); if (a) dados.planMensal = a; if (b) dados.programacao = b; fn(); };
+  const oInit = window.pageInit; window.pageInit = function (id) { const r = oInit ? oInit.apply(this, arguments) : undefined; if (id === 'planmensal') { renderPlanMensal(); carregar(renderPlanMensal); } return r; };
+  const oSel = window.selecionarObra; if (oSel) window.selecionarObra = function () { const r = oSel.apply(this, arguments); try { if (document.querySelector('.page.active')?.id === 'page-planmensal') { const o = typeof obraAtiva !== 'undefined' && obraAtiva && obraAtiva.id !== 'todas' ? obraAtiva.id : ''; if (o && $('pm-obra')) $('pm-obra').value = o; renderPlanMensal(); } } catch (e) {} return r; };
+  setTimeout(() => carregar(() => { try { _agendarResumoObras(); } catch (e) {} }), 3500);
+  // aviso do prazo na Programação semanal
+  const oPg = renderProgramacao;
+  renderProgramacao = window.renderProgramacao = function () { const r = oPg.apply(this, arguments); try { const obra = _pgObraSel('pg-obra'), c = $('pg-corpo'); if (!obra || !c) return r;
+    const hoje = _hojeLocal(), m = _pmMesDe(hoje), prox = _pmAddMes(m, 1), fA = _pmFechado(obra, m), fP = _pmFechado(obra, prox), dPrazo = _pmPrazo(prox);
+    const av = !fA ? `<b style="color:#DC2626">O mensal de ${_pmTxt(m)} não foi fechado</b>` : (!fP && hoje >= _pgAdd(dPrazo, -5)) ? `<b style="color:${hoje > dPrazo ? '#DC2626' : '#B45309'}">Mensal de ${_pmTxt(prox)}: lançar e fechar até ${_pmFmtD(dPrazo)}</b>` : `Mensal de ${_pmTxt(m)} fechado`;
+    c.insertAdjacentHTML('afterbegin', `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;margin-bottom:10px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg)"><span>${av} · os itens que vieram do mensal mostram o previsto embaixo do programado.</span><button class="btn btn-outline btn-sm" onclick="_pgIr('planmensal')">Planejamento mensal</button></div>`); } catch (e) {} return r; };
+})();
+// kickoff: o resumo do app já leva as metas; a coleção entra na limpeza do kickoff
+(function () { try { if (!_KK_COLS.includes('planMensal')) _KK_COLS.push('planMensal'); } catch (e) {} })();
 
 // Apply configs on load
 setTimeout(applyConfigs, 200);

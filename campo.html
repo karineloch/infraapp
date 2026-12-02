@@ -888,7 +888,7 @@ function okAbertura(mostrar) { const el = document.getElementById('ok-abertura')
     <button class="btn btn-primary" id="btn-entrar" onclick="fazerLoginCampo()">Entrar</button>
   </div>
   <div class="instalar-box" id="instalar-login"></div>
-  <div class="login-versao">ObraKontrol Campo · v3.44</div>
+  <div class="login-versao">ObraKontrol Campo · v3.45</div>
 </div>
 
 <!-- ══════════════ SCREEN: HOME ══════════════ -->
@@ -8716,6 +8716,70 @@ function _parSemLeitura(p) { return _parChuvaP(p) && !p.semPluvio && (p.pluvioMm
     (ap.paradas || []).filter(p => !p.fim && _parSemLeitura(p)).forEach(p => document.querySelectorAll('#ap-par-lista .par-it').forEach(el => { if (el.querySelector(`[onclick="parAbrir('${p.id}')"]`) && !el.querySelector('.par-pl')) el.querySelector('.t').insertAdjacentHTML('beforeend', '<span class="par-pl" style="color:#B45309">🌧 pluviômetro no retorno</span>'); }));
     return r; };
 })();
+// ══════════════════════════════════════════════════════════════
+// v3.45: MINHAS METAS — o encarregado vê, na tela inicial, a meta que o Planejamento lançou para ele:
+// MÊS (macro, do planejamento mensal fechado), SEMANA (micro, da Programação semanal — com o previsto do
+// mensal quando houve ajuste) e DIA (semana ÷ dias úteis da semana). O feito vem do resumo que o painel
+// grava (até ontem) + o que ele lançou hoje nos turnos. Sem internet, mostra o último que baixou.
+// ══════════════════════════════════════════════════════════════
+const _mtNorm = n => String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+let _mtUlt = 0, _mtBusy = false;
+function _mtCk() { const u = usuarioCampo || {}; return 'ok_metas_' + (u.cliente || '') + '_' + (u.obra || '') + '_' + (u.mat || _mtNorm(u.nome)); }
+function _mtMeu(m) { const u = usuarioCampo || {}; if (!m || !m.enc) return null;
+  return (u.mat && m.enc['m:' + u.mat]) || m.enc['n:' + _mtNorm(u.nome)] || Object.values(m.enc).find(e => (u.mat && e.mat === String(u.mat)) || _mtNorm(e.nome) === _mtNorm(u.nome)) || null; }
+async function _mtBuscar(forcar) {
+  const u = usuarioCampo; if (!u || !u.obra || _mtBusy) return;
+  if (!forcar && Date.now() - _mtUlt < 120000) return;
+  if (!(isOnline && db && _fbReady)) return;
+  _mtBusy = true; _mtUlt = Date.now();
+  const to = p => Promise.race([p, new Promise(r => setTimeout(() => r(null), 8000))]);
+  try {
+    const r = await to(db.collection('resumoObra').doc(u.obra).get()), m = r && r.exists ? (r.data() || {}).metas || null : null;
+    let hoje = [];
+    try { const s = await to(db.collection('turnosAbertos').where('apontador', '==', u.nome).where('data', '==', _hojeISO()).get());
+      hoje = s ? s.docs.map(d => d.data()).filter(t => t.status !== 'descartado').map(t => ({ frente: t.frente || '', servico: t.servico || '', qtd: parseFloat(t.qtd) || 0 })) : []; } catch (e) {}
+    if (r) localStorage.setItem(_mtCk(), JSON.stringify({ m, hoje, data: _hojeISO(), em: Date.now() }));
+  } catch (e) {}
+  _mtBusy = false; _mtRender(true);
+}
+function _mtRender(semBuscar) {
+  const home = document.getElementById('screen-home'); if (!home || !usuarioCampo) return;
+  let box = document.getElementById('minhas-metas');
+  if (!box) { const ref = document.getElementById('instalar-home'); if (!ref) return; ref.insertAdjacentHTML('beforebegin', '<div id="minhas-metas" style="display:none;margin:4px 16px 14px"></div>'); box = document.getElementById('minhas-metas'); }
+  if (!semBuscar) setTimeout(() => _mtBuscar(false), 200);
+  let c = null; try { c = JSON.parse(localStorage.getItem(_mtCk()) || 'null'); } catch (e) {}
+  const hj = _hojeISO(), mesAt = hj.slice(0, 7), d = new Date(hj + 'T12:00'), w = d.getDay(); d.setDate(d.getDate() - (w === 0 ? 6 : w - 1)); const segAt = _hojeISO(d);
+  const m = c && c.m, e = _mtMeu(m);
+  if (!e || !m || m.mes !== mesAt) { box.style.display = 'none'; return; }
+  const semOk = m.seg === segAt, hojeT = c.data === hj ? (c.hoje || []) : [], somaHj = (fr, sv) => hojeT.filter(t => t.frente === fr && t.servico === sv).reduce((a, t) => a + t.qtd, 0);
+  const N = v => (+v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 }), fmt = x => x ? x.slice(8, 10) + '/' + x.slice(5, 7) : '';
+  const velho = m.ate && m.ate < hj, contaHj = !velho || m.ate === hj;   // o feito do resumo vai até ontem
+  const diasMesRest = semOk || !velho ? m.diasMesRest : null, diasSemRest = semOk ? Math.max(1, [0, 1, 2, 3, 4, 5].map(i => { const x = new Date(segAt + 'T12:00'); x.setDate(x.getDate() + i); return _hojeISO(x); }).filter(x => x >= hj).length) : null;
+  const bar = (pc, cor) => `<div style="height:7px;border-radius:6px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:4px"><div style="height:100%;width:${Math.min(100, pc)}%;border-radius:6px;background:${pc >= 100 ? '#16A34A' : cor}"></div></div>`;
+  const linha = (rot, feito, meta, un, cor, extra) => { const pc = meta ? Math.round(feito / meta * 100) : 0;
+    return `<div style="margin-top:9px"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px"><span style="font-weight:800;letter-spacing:.04em;text-transform:uppercase;font-size:10.5px;color:rgba(255,255,255,.6)">${rot}</span><span style="white-space:nowrap"><b>${N(feito)}</b> / ${N(meta)} ${_esc(un)} · <b style="color:${pc >= 100 ? '#22C55E' : '#fff'}">${pc}%</b></span></div>${bar(pc, cor)}${extra ? `<div style="font-size:11.5px;color:rgba(255,255,255,.62);margin-top:3px">${extra}</div>` : ''}</div>`; };
+  const itens = e.itens.slice().sort((a, b) => (a.frente + a.servico).localeCompare(b.frente + b.servico)).map(x => {
+    const hq = contaHj ? somaHj(x.frente, x.servico) : 0, fMes = (+x.mesFeito || 0) + hq, fSem = (+x.semFeito || 0) + hq, metaDia = semOk && x.sem ? x.sem / (x.diasSem || 6) : 0;
+    const faltaMes = Math.max(0, (x.mes || 0) - fMes), faltaSem = Math.max(0, (x.sem || 0) - fSem);
+    let h = `<div style="padding:12px 14px;border-top:1px solid rgba(255,255,255,.08)"><div style="font-weight:800;font-size:15px;color:#fff">${_esc(x.servico)}</div><div style="font-size:12px;color:rgba(255,255,255,.6)">${_esc(x.frente)}${x.frNome ? ' · ' + _esc(x.frNome) : ''}</div>`;
+    if (x.mes) h += linha('Mês · ' + _esc(m.mesTxt || ''), fMes, x.mes, x.unid, '#3B82F6', faltaMes ? 'Faltam ' + N(faltaMes) + ' ' + _esc(x.unid) + (diasMesRest ? ' · ' + N(faltaMes / diasMesRest) + '/dia nos ' + diasMesRest + ' dias úteis que restam' : '') : 'Meta do mês atingida 🎉');
+    if (semOk && x.sem) h += linha('Semana · ' + fmt(m.seg) + ' a ' + fmt(m.fim), fSem, x.sem, x.unid, '#A78BFA', (x.semMensal != null && Math.abs(x.semMensal - x.sem) > 0.005 ? 'Previsto no mensal: ' + N(x.semMensal) + ' ' + _esc(x.unid) + ' · ajustado pelo planejamento' : '') + (faltaSem && diasSemRest ? (x.semMensal != null && Math.abs(x.semMensal - x.sem) > 0.005 ? ' · ' : '') + 'para fechar a semana: ' + N(faltaSem / diasSemRest) + '/dia' : ''));
+    if (metaDia) h += linha('Hoje', hq, metaDia, x.unid, '#D7141A', contaHj ? '' : 'a produção de hoje aparece quando o resumo atualizar');
+    if (!x.mes && !(semOk && x.sem)) h += '<div style="font-size:12px;color:rgba(255,255,255,.6);margin-top:6px">Sem meta neste mês/semana.</div>';
+    return h + '</div>'; }).join('');
+  box.style.display = '';
+  box.innerHTML = `<div style="background:#1A1B1F;border:1px solid rgba(255,255,255,.08);border-radius:var(--radius);overflow:hidden;color:#fff">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:linear-gradient(90deg,#B3070D,#E30613);color:#fff"><div><div style="font-weight:800;font-size:15px">🎯 Minhas metas</div><div style="font-size:11.5px;opacity:.8">Mês · semana · dia — lançadas pelo Planejamento</div></div>
+      <button type="button" onclick="_mtBuscar(true)" style="background:rgba(255,255,255,.12);border:0;color:#fff;border-radius:10px;padding:7px 10px;font-size:12px;font-weight:700">↻ Atualizar</button></div>
+    ${itens}<div style="padding:8px 14px 12px;font-size:11px;color:rgba(255,255,255,.45)">Feito = o que você lançou no app${velho ? ' · resumo de ' + fmt(m.ate) : ''}${c.em ? ' · baixado às ' + new Date(c.em).toTimeString().slice(0, 5) : ''}${isOnline ? '' : ' · sem internet'}</div></div>`;
+}
+(function () {
+  const oS = showScreen; showScreen = function (id) { const r = oS.apply(this, arguments); if (id === 'home') { try { _mtRender(); } catch (e) {} } return r; };
+  const oH = apAtualizarHome; apAtualizarHome = function () { const r = oH.apply(this, arguments); try { _mtRender(); } catch (e) {} return r; };
+  window.addEventListener('online', () => setTimeout(() => _mtBuscar(true), 1500));
+  setTimeout(() => { try { if (usuarioCampo) _mtRender(); } catch (e) {} }, 2500);
+})();
+
 </script>
 </body>
 </html>
