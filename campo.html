@@ -19,14 +19,14 @@
 <meta property="og:site_name" content="ObraKontrol"/>
 <meta property="og:type" content="website"/>
 <link rel="manifest" href="manifest-campo.webmanifest"/>
-<link rel="icon" type="image/png" sizes="32x32" href="icons/tenco/favicon-32.png?v=4"/>
-<link rel="apple-touch-icon" href="icons/tenco/apple-touch-icon.png?v=4"/>
+<link rel="icon" type="image/png" sizes="32x32" href="icons/tenco/favicon-32.png?v=5"/>
+<link rel="apple-touch-icon" href="icons/tenco/apple-touch-icon.png?v=5"/>
 <script>
 // v3.46: ícone do app POR CLIENTE — Tenco (cliente padrão) usa o símbolo da Tenco; os outros clientes, o ícone ObraKontrol.
 // Cliente novo com ícone próprio: pasta icons/<cliente>/ + manifest-campo-<cliente>.webmanifest e uma linha em _OK_ICONES.
 window._OK_ICONES = { tenco: 'icons/tenco/' };
 function _okIcones(cli, salvar) { try {
-  cli = String(cli || 'tenco').toLowerCase(); const dir = window._OK_ICONES[cli] || 'icons/', v = dir === 'icons/' ? '?v=3' : '?v=4';
+  cli = String(cli || 'tenco').toLowerCase(); const dir = window._OK_ICONES[cli] || 'icons/', v = dir === 'icons/' ? '?v=3' : '?v=5';
   const set = (sel, href) => { const l = document.querySelector(sel); if (l && l.getAttribute('href') !== href) l.setAttribute('href', href); };
   set('link[rel="icon"]', dir + 'favicon-32.png' + v); set('link[rel="apple-touch-icon"]', dir + 'apple-touch-icon.png' + v);
   set('link[rel="manifest"]', cli === 'tenco' ? 'manifest-campo.webmanifest' : window._OK_ICONES[cli] ? 'manifest-campo-' + cli + '.webmanifest' : 'manifest-campo-ok.webmanifest');
@@ -901,7 +901,7 @@ function okAbertura(mostrar) { const el = document.getElementById('ok-abertura')
     <button class="btn btn-primary" id="btn-entrar" onclick="fazerLoginCampo()">Entrar</button>
   </div>
   <div class="instalar-box" id="instalar-login"></div>
-  <div class="login-versao">ObraKontrol Campo · v3.46</div>
+  <div class="login-versao">ObraKontrol Campo · v3.47</div>
 </div>
 
 <!-- ══════════════ SCREEN: HOME ══════════════ -->

@@ -1,7 +1,7 @@
 // ObraKontrol Campo — service worker
 // Guarda o app no celular para abrir mesmo sem internet.
 // Com internet, sempre busca a versão mais nova do campo.html (atualiza sozinho).
-const VERSAO = 'campo-v3.46';
+const VERSAO = 'campo-v3.47';
 const ESSENCIAIS = [
   './campo.html',
   './manifest-campo.webmanifest',
@@ -11,9 +11,9 @@ const ESSENCIAIS = [
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
   './manifest-campo-ok.webmanifest',
-  './icons/tenco/icon-192.png?v=4',
-  './icons/tenco/icon-512.png?v=4',
-  './icons/tenco/apple-touch-icon.png?v=4',
+  './icons/tenco/icon-192.png?v=5',
+  './icons/tenco/icon-512.png?v=5',
+  './icons/tenco/apple-touch-icon.png?v=5',
   'https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js',
   'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js',
