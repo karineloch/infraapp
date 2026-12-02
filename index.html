@@ -4,7 +4,7 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>ObraKontrol — Painel de Gestão</title>
-<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=3"/>
+<link rel="icon" type="image/png" sizes="32x32" href="icons/tenco/favicon-32.png?v=4"/>
 <meta name="description" content="Painel de gestão do ObraKontrol: apropriação de mão de obra e equipamentos, mobilização, manutenção, frota e alojamentos em tempo real."/>
 <meta property="og:title" content="ObraKontrol — Painel de Gestão"/>
 <meta property="og:description" content="Gestão operacional de obras · indicadores de custo e eficiência em tempo real"/>
@@ -15,7 +15,20 @@
 <meta property="og:site_name" content="ObraKontrol"/>
 <meta property="og:type" content="website"/>
 <meta name="twitter:card" content="summary_large_image"/>
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=3"/>
+<link rel="apple-touch-icon" href="icons/tenco/apple-touch-icon.png?v=4"/>
+<script>
+// v4.108: ícone do app POR CLIENTE — Tenco (cliente padrão) usa o símbolo da Tenco; os outros clientes, o ícone ObraKontrol.
+// Cliente novo com ícone próprio: pasta icons/<cliente>/ + manifest-campo-<cliente>.webmanifest e uma linha em _OK_ICONES.
+window._OK_ICONES = { tenco: 'icons/tenco/' };
+function _okIcones(cli, salvar) { try {
+  cli = String(cli || 'tenco').toLowerCase(); const dir = window._OK_ICONES[cli] || 'icons/', v = dir === 'icons/' ? '?v=3' : '?v=4';
+  const set = (sel, href) => { const l = document.querySelector(sel); if (l && l.getAttribute('href') !== href) l.setAttribute('href', href); };
+  set('link[rel="icon"]', dir + 'favicon-32.png' + v); set('link[rel="apple-touch-icon"]', dir + 'apple-touch-icon.png' + v);
+  set('link[rel="manifest"]', cli === 'tenco' ? 'manifest-campo.webmanifest' : window._OK_ICONES[cli] ? 'manifest-campo-' + cli + '.webmanifest' : 'manifest-campo-ok.webmanifest');
+  if (salvar) localStorage.setItem('ok_icone_cli', cli);
+} catch (e) {} }
+(function () { let c = ''; try { c = new URLSearchParams(location.search).get('c') || localStorage.getItem('ok_icone_cli') || localStorage.getItem('ok_cliente_link') || ''; } catch (e) {} _okIcones(c || 'tenco'); })();
+</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -673,7 +686,7 @@ function okAbertura(mostrar) { const el = document.getElementById('ok-abertura')
     <button class="lg-btn" onclick="fazerLogin()" type="button">Entrar no ObraKontrol</button>
     <a href="#" class="lg-esqueci" onclick="esqueciSenha();return false">Esqueci minha senha</a>
     <div class="lg-rod"><img class="lg-ok" src="marca/obrakontrol_logo_claro.png?v=3" alt="ObraKontrol"/>
-    <div class="lg-ver">ObraKontrol v4.107 · Gestão operacional de obras</div></div>
+    <div class="lg-ver">ObraKontrol v4.108 · Gestão operacional de obras</div></div>
   </div>
   <div class="lg-dir">
     <div class="lg-foto" aria-hidden="true"></div>
@@ -3818,6 +3831,7 @@ async function _definirCliente(email) {
   window._okDevComo = false;
   if (dev && pedido && (!ac || ac.cliente !== pedido)) { window.OK_CLIENTE = pedido; window._okDevComo = true; }
   else window.OK_CLIENTE = (ac && ac.cliente) || (dev && pedido) || null;
+  try { _okIcones(window.OK_CLIENTE || 'tenco', true); } catch (e) {}
   window.OK_CLIENTE_CFG = window.OK_CLIENTE ? await _okCarregarCliente(window.OK_CLIENTE) : null;
   if (window.OK_CLIENTE_CFG && window.OK_CLIENTE_CFG.status === 'Suspenso' && !dev) { window._okMsg = 'O acesso desta empresa ao ObraKontrol está suspenso. Fale com o suporte.'; return false; }
   return true;
